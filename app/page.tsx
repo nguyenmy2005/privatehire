@@ -4,7 +4,8 @@ import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import SearchBox from "@/components/SearchBox";
 import Img from "@/components/Img";
-import { IMG } from "@/lib/images";
+import CarArt from "@/components/CarArt";
+import { IMG, carPhoto } from "@/lib/images";
 import { findUser } from "@/controllers/auth.controller";
 import { SERVICES, DURATION, bookings, vehicles } from "@/controllers/booking.controller";
 import { fromPrice, quote } from "@/controllers/pricing.controller";
@@ -12,17 +13,23 @@ import { gbp } from "@/lib/format";
 import { fmtDate } from "@/lib/ui";
 import { useStoreVersion } from "@/lib/useStore";
 import QuickBook from "@/components/QuickBook";
+import type { Vehicle } from "@/models/vehicle.model";
 
 type Rev = { name: string; text: string; stars: number; date: string; tag: string; verified: boolean };
-type Size = { seats: number; names: string; from: number };
+type Size = { seats: number; names: string; from: number; car?: Vehicle };
 
 const HERO = "https://images.unsplash.com/photo-1513635269975-59663e0ac1ad?auto=format&fit=crop&w=2000&q=80";
 const SIZES = [4, 7];
-const SVC_IMG: Record<string, string> = {};
+// Ảnh thật cho từng dịch vụ (public/svc, nguồn ở public/cars/CREDITS.md)
+const SVC_IMG: Record<string, string> = {
+  local: "/svc/local.jpg",
+  long: "/svc/long.jpg",
+  airport: "/svc/airport.jpg",
+  hotel: "/svc/hotel.jpg",
+  meet: "/svc/meet.jpg",
+  daily: "/svc/daily.jpg",
+};
 
-// Optional: paste your own image URL for each size, for example { 4: "https://...", 6: "https://..." }
-const FLEET_IMG: Record<number, string> = {};
-const carImg = (s: number) => (FLEET_IMG[s] ? [FLEET_IMG[s]] : IMG.cars[s <= 4 ? 0 : s <= 6 ? 1 : s <= 7 ? 2 : 3]);
 
 const SAMPLES: Rev[] = [
   { name: "Daniel Okafor", stars: 5, date: "2026-11-18", tag: "Airport transfer", verified: false, text: "Driver was waiting at arrivals and helped with the bags. The fare was exactly what the site showed." },
@@ -84,7 +91,7 @@ export default function Home() {
   const vs = v ? vehicles() : [];
   const fleet: Size[] = SIZES.map((seats) => {
     const g = vs.filter((v) => v.seats === seats);
-    return { seats, names: g.slice(0, 3).map((v) => v.name).join(", ") + (g.length > 3 ? " and " + (g.length - 3) + " more" : ""), from: g.length ? Math.min(...g.map((v) => quote("local", v, "online").price)) : 0 };
+    return { seats, car: g.find((x) => carPhoto(x.id)) ?? g[0], names: g.slice(0, 3).map((v) => v.name).join(", ") + (g.length > 3 ? " and " + (g.length - 3) + " more" : ""), from: g.length ? Math.min(...g.map((v) => quote("local", v, "online").price)) : 0 };
   }).filter((x) => x.names);
   const real: Rev[] = (v ? bookings() : [])
     .filter((b) => b.review && b.review.text)
@@ -183,9 +190,8 @@ export default function Home() {
           <div className="grid max-w-4xl gap-6 sm:grid-cols-2">
             {fleet.map((f) => (
               <div key={f.seats} className="group overflow-hidden rounded-3xl bg-white shadow-lg shadow-slate-900/5 transition duration-300 hover:-translate-y-1 hover:shadow-2xl">
-                <div className="relative h-52 overflow-hidden bg-[#2a45d0]">
-                  <Img srcs={carImg(f.seats)} className="h-full w-full transition duration-500 group-hover:scale-105" />
-                  <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(10,16,48,0)_45%,rgba(10,16,48,.75))]" />
+                <div className="relative h-52 overflow-hidden bg-[#e3e8f2]">
+                  {f.car && <CarArt vehicle={f.car} className="h-full w-full transition duration-500 group-hover:scale-105" />}
                   <span className="absolute left-4 top-4 flex items-baseline gap-1 rounded-2xl bg-[#fdb827] px-3 py-1.5 text-[#161b33] shadow-lg">
                     <span className="text-2xl font-black leading-none">{f.seats}</span>
                     <span className="text-xs font-extrabold uppercase">seats</span>
