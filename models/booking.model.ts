@@ -8,7 +8,7 @@ export type Booking = {
   id: string; email: string; service: string; pickup: string; destination: string;
   date: string; time: string; passengers: number; vehicleId: string;
   notify: "email" | "text"; source: "online" | "phone" | "in person";
-  price: number; status: "confirmed" | "cancelled" | "completed"; review?: Review; offerCode?: string; extras?: { luggage: number; childSeat: boolean; flight: string; note: string };
+  price: number; status: "confirmed" | "cancelled" | "completed"; review?: Review; offerCode?: string; refund?: number; extras?: { luggage: number; childSeat: boolean; flight: string; note: string };
 };
 
 export const HOUR = 3600000;

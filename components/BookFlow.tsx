@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import CarArt from "./CarArt";
 import AuthModal from "./AuthModal";
 import { findUser, updateUser } from "@/controllers/auth.controller";
-import { SERVICES, DURATION, available, driverOf, isFuture, saveBooking } from "@/controllers/booking.controller";
+import { CHILD_SEAT, SERVICES, DURATION, available, driverOf, isFuture, priceFor, saveBooking } from "@/controllers/booking.controller";
 import { send } from "@/controllers/message.controller";
 import { findOffer, redeemOffer, redeemPublic, PUBLIC_OFFERS, findPublic } from "@/controllers/offer.controller";
 import { quote } from "@/controllers/pricing.controller";
@@ -13,7 +13,6 @@ import type { Booking, Trip } from "@/models/booking.model";
 import type { Vehicle } from "@/models/vehicle.model";
 import { cardValid, digits, expValid, fmtDate, toast } from "@/lib/ui";
 
-const CHILD_SEAT = 5;
 const lab = "mb-2 block text-xs font-bold uppercase tracking-wide text-slate-500";
 
 const svcName = (id: string) => SERVICES.find((s) => s.id === id)?.name ?? "";
@@ -161,11 +160,10 @@ export default function BookFlow({
       setStep("vehicle");
       return;
     }
-    const extraCost = extras.childSeat ? CHILD_SEAT : 0;
     const b: Booking = {
       id: "PH-" + uid(), email, service: trip.service, pickup: trip.pickup.trim(), destination: trip.destination.trim(),
       date: trip.date, time: trip.time, passengers: +trip.passengers, vehicleId: c.id, notify, source,
-      price: Math.round((quote(trip.service, c, source, pct, fareOf(trip)).price + extraCost) * 100) / 100,
+      price: priceFor(trip.service, c, source, pct, fareOf(trip), extras.childSeat),
       status: "confirmed", offerCode: pct ? applied : undefined, extras,
     };
     saveBooking(b);
