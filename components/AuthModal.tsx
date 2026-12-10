@@ -116,7 +116,7 @@ export default function AuthModal({ onClose, start = "login" }: { onClose: () =>
             <button className="btn btn-primary w-full py-4 text-base">{mode === "register" ? "Create account" : "Sign in"}</button>
           </form>
           {mode === "login" && (
-            <p className="mt-5 rounded-xl bg-[#f0f3fa] p-3 text-xs text-slate-600">Staff demo account: peter@gmail.com / 12345</p>
+            <p className="mt-5 rounded-xl bg-[#f0f3fa] p-3 text-xs text-slate-600">Demo accounts: admin peter@gmail.com / Admin1234, staff staff@gmail.com / Staff1234, customer anna@gmail.com / 123456789</p>
           )}
         </div>
       </div>

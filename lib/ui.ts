@@ -5,12 +5,7 @@
   return d.toISOString().slice(0, 10);
 }
 
-export const fmtDate = (iso: string) => {
-  const d = new Date(iso + "T00:00:00");
-  return isNaN(d.getTime())
-    ? iso
-    : d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
-};
+export { fmtDate } from "./format";
 
 export function toast(message: string) {
   window.dispatchEvent(new CustomEvent("ph:toast", { detail: message }));

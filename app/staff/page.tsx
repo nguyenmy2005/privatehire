@@ -1,15 +1,16 @@
 ﻿"use client";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import Shell from "@/components/Shell";
 import SignInPrompt from "@/components/SignInPrompt";
 import SearchBox from "@/components/SearchBox";
 import BookFlow from "@/components/BookFlow";
-import { allUsers, createStaff, currentUser, findUser, register, staffUsers, updateUser } from "@/controllers/auth.controller";
-import { SERVICES, available, bookings, drivers, saveDrivers, saveVehicles, vehicles } from "@/controllers/booking.controller";
+import { allUsers, createStaff, currentUser, findUser, register, staffUsers, tempPassword, updateUser } from "@/controllers/auth.controller";
+import AmendForm from "@/components/AmendForm";
+import { SERVICES, available, bookings, canChange, cancelBooking, completeBooking, drivers, hasStarted, saveDrivers, saveVehicle, vehicleTypes, vehicles } from "@/controllers/booking.controller";
 import { enquiries, saveEnquiries } from "@/controllers/enquiry.controller";
 import { send } from "@/controllers/message.controller";
 import { offers, saveOffers } from "@/controllers/offer.controller";
-import { quote, rateForSeats } from "@/controllers/pricing.controller";
+import { quote } from "@/controllers/pricing.controller";
 import { gbp, uid } from "@/lib/format";
 import type { Booking, Trip } from "@/models/booking.model";
 import type { Enquiry } from "@/models/enquiry.model";
@@ -65,7 +66,7 @@ function NewBooking() {
     e.preventDefault();
     if (!q.name.trim() || !q.email.trim() || !q.phone.trim()) return setMsg("Name, email and phone are needed to create an account.");
     try {
-      const temp = uid();
+      const temp = tempPassword();
       const u = register({ name: q.name.trim(), email: q.email, phone: q.phone.trim(), address: q.address.trim(), cardLast4: "", password: temp });
       send(u.email, "email", "Your PrivateHire account",
         `Hello ${u.name},\n\nThe Call Centre created an account for you.\nEmail: ${u.email}\nTemporary password: ${temp}\nPlease sign in and change it.`);
@@ -145,57 +146,111 @@ function NewBooking() {
 }
 
 function BookingsTab() {
-  const list = [...bookings()].sort(
-    (a, b) => (a.source === "online" ? 0 : 1) - (b.source === "online" ? 0 : 1) || (a.date + a.time).localeCompare(b.date + b.time)
-  );
-  if (!list.length) return <p className="py-8 text-center text-slate-500">No bookings yet.</p>;
+  const [editId, setEditId] = useState("");
+  const [confirmId, setConfirmId] = useState("");
+  const [q, setQ] = useState("");
+  const [status, setStatus] = useState("all");
+  const term = q.trim().toLowerCase();
+  const list = [...bookings()]
+    .filter((b) => (status === "all" || b.status === status) && (!term || b.id.toLowerCase().includes(term) || b.email.includes(term)))
+    .sort((a, b) => (a.source === "online" ? 0 : 1) - (b.source === "online" ? 0 : 1) || (a.date + a.time).localeCompare(b.date + b.time));
+
+  const run = (fn: () => string) => {
+    try {
+      toast(fn());
+      setConfirmId("");
+    } catch (err) {
+      toast((err as Error).message);
+    }
+  };
+
   return (
-    <div className="overflow-x-auto rounded-2xl border border-slate-200">
-      <table className="w-full text-left text-sm">
-        <thead className="bg-[#14193a] text-xs uppercase tracking-wide text-white/80">
-          <tr><th className="p-3">Ref</th><th className="p-3">Customer</th><th className="p-3">Service</th><th className="p-3">When</th><th className="p-3">Vehicle</th><th className="p-3">Total</th><th className="p-3">Status</th></tr>
-        </thead>
-        <tbody className="divide-y divide-slate-100">
-          {list.map((b) => (
-            <tr key={b.id}>
-              <td className="p-3 font-bold">
-                {b.id}
-                {b.source === "online" && <span className="ml-2 rounded bg-[#fdb827] px-1.5 py-0.5 text-[10px] font-extrabold">PRIORITY</span>}
-              </td>
-              <td className="p-3">{b.email}<br /><span className="text-xs text-slate-400">{b.source}</span></td>
-              <td className="p-3">{SERVICES.find((s) => s.id === b.service)?.name}</td>
-              <td className="p-3">{fmtDate(b.date)} {b.time}</td>
-              <td className="p-3">{vehicles().find((v) => v.id === b.vehicleId)?.name}</td>
-              <td className="p-3 font-semibold">{gbp(b.price)}</td>
-              <td className="p-3"><span className={`rounded-full px-2.5 py-0.5 text-xs font-bold capitalize ${b.status === "confirmed" ? "bg-blue-100 text-blue-800" : b.status === "completed" ? "bg-green-100 text-green-800" : "bg-slate-200 text-slate-600"}`}>{b.status}</span></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-2">
+        <input className="input !w-auto flex-1" placeholder="Search by booking ref or customer email" value={q} onChange={(e) => setQ(e.target.value)} />
+        <select className="input !w-auto" value={status} onChange={(e) => setStatus(e.target.value)}>
+          <option value="all">All statuses</option>
+          <option value="confirmed">Confirmed</option>
+          <option value="completed">Completed</option>
+          <option value="cancelled">Cancelled</option>
+        </select>
+      </div>
+      <p className="text-xs text-slate-500">Online bookings are listed first (priority), then by pick-up time. Amend and cancel close 24 hours before pick-up.</p>
+      {!list.length ? <p className="py-8 text-center text-slate-500">No bookings found.</p> : (
+        <div className="overflow-x-auto rounded-2xl border border-slate-200">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-[#14193a] text-xs uppercase tracking-wide text-white/80">
+              <tr><th className="p-3">Ref</th><th className="p-3">Customer</th><th className="p-3">Service</th><th className="p-3">When</th><th className="p-3">Vehicle</th><th className="p-3">Total</th><th className="p-3">Status</th><th className="p-3">Actions</th></tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {list.map((b) => (
+                <Fragment key={b.id}>
+                  <tr>
+                    <td className="p-3 font-bold">
+                      {b.id}
+                      {b.source === "online" && <span className="ml-2 rounded bg-[#fdb827] px-1.5 py-0.5 text-[10px] font-extrabold">PRIORITY</span>}
+                    </td>
+                    <td className="p-3">{b.email}<br /><span className="text-xs text-slate-400">{b.source}</span></td>
+                    <td className="p-3">{SERVICES.find((s) => s.id === b.service)?.name}<br /><span className="text-xs text-slate-400">{b.pickup} to {b.destination}</span></td>
+                    <td className="p-3">{fmtDate(b.date)} {b.time}</td>
+                    <td className="p-3">{vehicles().find((v) => v.id === b.vehicleId)?.name}</td>
+                    <td className="p-3 font-semibold">{gbp(b.price)}{b.refund ? <><br /><span className="text-xs font-normal text-slate-500">Refunded {gbp(b.refund)}</span></> : null}</td>
+                    <td className="p-3"><span className={`rounded-full px-2.5 py-0.5 text-xs font-bold capitalize ${b.status === "confirmed" ? "bg-blue-100 text-blue-800" : b.status === "completed" ? "bg-green-100 text-green-800" : "bg-slate-200 text-slate-600"}`}>{b.status}</span></td>
+                    <td className="p-3">
+                      {b.status !== "confirmed" ? <span className="text-xs text-slate-400">-</span> : hasStarted(b) ? (
+                        <button className="btn btn-ghost btn-sm" onClick={() => run(() => { completeBooking(b.id); return `Booking ${b.id} marked as completed.`; })}>Mark completed</button>
+                      ) : !canChange(b) ? (
+                        <span className="text-xs text-slate-500">Within 24 hours: no changes</span>
+                      ) : confirmId === b.id ? (
+                        <div className="flex flex-wrap gap-1">
+                          <button className="btn btn-sm bg-red-600 text-white" onClick={() => run(() => `Booking cancelled. ${gbp(cancelBooking(b.id).refund ?? 0)} refunded to ${b.email}.`)}>Yes, cancel</button>
+                          <button className="btn btn-ghost btn-sm" onClick={() => setConfirmId("")}>Keep</button>
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap gap-1">
+                          <button className="btn btn-ghost btn-sm" onClick={() => { setEditId(editId === b.id ? "" : b.id); setConfirmId(""); }}>Amend</button>
+                          <button className="btn btn-ghost btn-sm" onClick={() => { setConfirmId(b.id); setEditId(""); }}>Cancel</button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                  {editId === b.id && b.status === "confirmed" && (
+                    <tr><td colSpan={8} className="p-3"><AmendForm booking={b} onClose={() => setEditId("")} /></td></tr>
+                  )}
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }
 
 function Fleet({ refresh }: { refresh: () => void }) {
   const [d, setD] = useState({ date: isoDate(1), time: "10:00", service: "local" });
-  const [v, setV] = useState({ plate: "", name: "", colour: "", seats: "4", driverId: "" });
+  const [v, setV] = useState({ plate: "", name: "", colour: "", seats: "4", type: "", driverId: "" });
+  const [vMsg, setVMsg] = useState("");
   const [dr, setDr] = useState({ name: "", phone: "" });
   const free = d.date ? available(0, d.date, d.time, d.service).map((x) => x.id) : null;
 
   const saveV = (e: React.FormEvent) => {
     e.preventDefault();
-    const all = vehicles();
-    const i = all.findIndex((x) => x.plate.toLowerCase() === v.plate.trim().toLowerCase());
-    const nv: Vehicle = {
-      id: i >= 0 ? all[i].id : "v" + uid(), plate: v.plate.trim().toUpperCase(), name: v.name.trim(), colour: v.colour.trim(),
-      seats: +v.seats, rate: i >= 0 ? all[i].rate : rateForSeats(+v.seats), driverId: v.driverId || undefined,
-    };
-    if (i >= 0) all[i] = nv;
-    else all.push(nv);
-    saveVehicles(all);
-    toast(i >= 0 ? "Minicab updated." : "Minicab added.");
-    setV({ plate: "", name: "", colour: "", seats: "4", driverId: "" });
-    refresh();
+    try {
+      const r = saveVehicle({ ...v, seats: +v.seats });
+      toast(r === "updated" ? "Minicab updated." : "Minicab added.");
+      setV({ plate: "", name: "", colour: "", seats: "4", type: "", driverId: "" });
+      setVMsg("");
+      refresh();
+    } catch (err) {
+      setVMsg((err as Error).message);
+    }
+  };
+
+  // Chọn một xe trong bảng để sửa: điền sẵn form
+  const pick = (x: Vehicle) => {
+    setV({ plate: x.plate, name: x.name, colour: x.colour, seats: String(x.seats), type: x.type ?? "", driverId: x.driverId ?? "" });
+    setVMsg("");
   };
 
   const saveD = (e: React.FormEvent) => {
@@ -233,7 +288,7 @@ function Fleet({ refresh }: { refresh: () => void }) {
               const isFree = free ? free.includes(x.id) : null;
               return (
                 <tr key={x.id}>
-                  <td className="p-3 font-semibold">{x.name}<br /><span className="text-xs font-normal text-slate-400">{x.colour}, {x.plate}</span></td>
+                  <td className="p-3 font-semibold"><button type="button" className="text-left hover:underline" onClick={() => pick(x)}>{x.name}</button><br /><span className="text-xs font-normal text-slate-400">{x.colour}, {x.plate}{x.type ? `, ${x.type}` : ""}</span></td>
                   <td className="p-3">{x.seats}</td>
                   <td className="p-3">{drivers().find((y) => y.id === x.driverId)?.name ?? "Unassigned"}</td>
                   <td className="p-3">{isFree === null ? "-" : <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${isFree ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}`}>{isFree ? "Available" : "Booked"}</span>}</td>
@@ -257,10 +312,19 @@ function Fleet({ refresh }: { refresh: () => void }) {
           <select className="input" value={v.seats} onChange={(e) => setV({ ...v, seats: e.target.value })}>
             {[4, 7].map((n) => <option key={n} value={n}>{n} seats</option>)}
           </select>
-          <select className="input col-span-2" value={v.driverId} onChange={(e) => setV({ ...v, driverId: e.target.value })}>
-            <option value="">No driver assigned</option>
-            {drivers().map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+          <select required className="input" value={v.type} onChange={(e) => setV({ ...v, type: e.target.value })}>
+            <option value="">Type</option>
+            {vehicleTypes().map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
+          <select className="input" value={v.driverId} onChange={(e) => setV({ ...v, driverId: e.target.value })}>
+            <option value="">No driver assigned</option>
+            {drivers().map((x) => {
+              const car = vehicles().find((c) => c.driverId === x.id && c.plate.toUpperCase() !== v.plate.trim().toUpperCase());
+              return <option key={x.id} value={x.id} disabled={!!car}>{x.name}{car ? ` (drives ${car.plate})` : ""}</option>;
+            })}
+          </select>
+          <p className="col-span-2 text-xs text-slate-500">Click a minicab in the table to edit it. Each driver drives one minicab, so they are never booked twice at once.</p>
+          {vMsg && <p className="col-span-2 rounded-xl bg-red-50 p-3 text-sm text-red-700">{vMsg}</p>}
           <button className="btn btn-primary btn-sm col-span-2">Save minicab</button>
         </form>
         <form onSubmit={saveD} className="grid grid-cols-2 gap-2 rounded-2xl bg-[#f0f3fa] p-4">
@@ -422,7 +486,7 @@ function StaffAccounts() {
           <p className="font-semibold">Peter Pham</p>
           <p className="break-all text-sm">peter@gmail.com</p>
           <p className="text-sm">0977 535 103</p>
-          <p className="w-72 text-sm text-slate-500">Administrator (built-in)</p>
+          <p className="w-72 text-sm text-slate-500">Administrator (built-in, cannot be deactivated)</p>
         </div>
         {staffUsers().map((u) => <StaffRow key={u.email} u={u} done={refresh} />)}
       </div>
@@ -475,7 +539,7 @@ export default function Staff() {
   return (
     <Shell wide tone="navy" title="Call Centre console" subtitle="Verify callers, take bookings, manage the fleet, enquiries and offers.">
       {user?.role === "staff" ? (
-        <Console admin={user.email === "peter@gmail.com"} />
+        <Console admin={!!user.admin} />
       ) : (
         <SignInPrompt text="This area is for Call Centre staff only. Please sign in with a staff account." />
       )}

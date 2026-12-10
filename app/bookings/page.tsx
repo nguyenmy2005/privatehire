@@ -4,16 +4,13 @@ import { useState } from "react";
 import Shell from "@/components/Shell";
 import SignInPrompt from "@/components/SignInPrompt";
 import { currentUser } from "@/controllers/auth.controller";
-import { SERVICES, available, bookings, canChange, driverOf, isFuture, saveBooking, vehicles } from "@/controllers/booking.controller";
+import AmendForm from "@/components/AmendForm";
+import { SERVICES, bookings, canChange, cancelBooking, driverOf, saveBooking, vehicles } from "@/controllers/booking.controller";
 import { send } from "@/controllers/message.controller";
-import { offers } from "@/controllers/offer.controller";
-import { quote } from "@/controllers/pricing.controller";
-import { checkRoute, groupsFor, labelsFor, tripFare } from "@/controllers/route.controller";
 import { gbp } from "@/lib/format";
 import type { Booking, Review } from "@/models/booking.model";
 import { fmtDate, toast } from "@/lib/ui";
 import { useStoreVersion } from "@/lib/useStore";
-import PlacePicker from "@/components/PlacePicker";
 
 const STATUS: Record<string, string> = { confirmed: "bg-blue-100 text-blue-800", completed: "bg-green-100 text-green-800", cancelled: "bg-slate-200 text-slate-600" };
 const BAR: Record<string, string> = { confirmed: "bg-[#2d5bf0]", completed: "bg-green-500", cancelled: "bg-slate-300" };
@@ -89,45 +86,22 @@ export default function MyBookings() {
     ? bookings().filter((b) => b.email === email).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
     : [];
   const [tab, setTab] = useState("confirmed");
-  const [edit, setEdit] = useState<Booking | null>(null);
+  const [editId, setEditId] = useState("");
   const [confirmId, setConfirmId] = useState("");
-  const [msg, setMsg] = useState("");
   const save = (b: Booking) => {
     saveBooking(b);
-    setEdit(null);
+    setEditId("");
     setConfirmId("");
-    setMsg("");
-  };
-
-  const amend = () => {
-    if (!edit) return;
-    if (!edit.pickup.trim() || !edit.destination.trim()) return setMsg("Pick-up and destination are required.");
-    const old = list.find((x) => x.id === edit.id);
-    const moved = !old || old.pickup !== edit.pickup || old.destination !== edit.destination;
-    if (moved) {
-      const bad = checkRoute(edit.service, edit.pickup, edit.destination);
-      if (bad) return setMsg(bad);
-    }
-    let price = edit.price;
-    const car = vehicles().find((v) => v.id === edit.vehicleId);
-    if (moved && car) {
-      const pct = offers().find((o) => o.code === edit.offerCode)?.percent ?? 0;
-      const fare = tripFare(edit.service, edit.pickup, edit.destination);
-      price = Math.round((quote(edit.service, car, edit.source, pct, fare).price + (edit.extras?.childSeat ? 5 : 0)) * 100) / 100;
-    }
-    if (!isFuture(edit.date, edit.time)) return setMsg("Please choose a date and time in the future.");
-    if (!available(0, edit.date, edit.time, edit.service, edit.id).some((v) => v.id === edit.vehicleId)) {
-      return setMsg("Your vehicle is not free at that time. Cancel and rebook to choose another vehicle.");
-    }
-    save({ ...edit, price });
-    send(email, "email", `Booking ${edit.id} updated`, `Your booking now runs from ${edit.pickup} to ${edit.destination} on ${fmtDate(edit.date)} at ${edit.time}.`);
-    toast(`Booking updated. New total ${gbp(price)}. A confirmation email was sent.`);
   };
 
   const cancel = (b: Booking) => {
-    save({ ...b, status: "cancelled" });
-    send(email, "email", `Booking ${b.id} cancelled`, `Your booking from ${b.pickup} to ${b.destination} on ${fmtDate(b.date)} at ${b.time} has been cancelled.`);
-    toast("Booking cancelled.");
+    try {
+      const done = cancelBooking(b.id);
+      setConfirmId("");
+      toast(`Booking cancelled. ${gbp(done.refund ?? 0)} refunded to your card.`);
+    } catch (err) {
+      toast((err as Error).message);
+    }
   };
 
   const approaching = (b: Booking) => {
@@ -207,31 +181,21 @@ export default function MyBookings() {
                         {driver && <span className={chipCls}>Driver {driver.name}</span>}
                         <span className={chipCls}>{b.passengers} passenger{b.passengers === 1 ? "" : "s"}</span>
                         <span className={chipCls}>{b.notify === "text" ? "Email and text" : "Email"}</span>
+                        {b.offerCode && <span className={chipCls}>Code {b.offerCode}</span>}
+                        {b.refund ? <span className={chipCls}>Refunded {gbp(b.refund)}</span> : null}
                         
                         {b.extras?.childSeat && <span className={chipCls}>Child seat</span>}
                         {b.extras?.flight && <span className={chipCls}>Flight {b.extras.flight}</span>}
                       </div>
 
-                      {edit?.id === b.id ? (
-                        <div className="space-y-2 rounded-2xl bg-[#f0f3fa] p-4">
-                          <PlacePicker className="input" placeholder={labelsFor(edit.service).fromHint} value={edit.pickup} onChange={(v) => setEdit({ ...edit, pickup: v })} groups={groupsFor(edit.service, "pickup")} />
-                          <PlacePicker className="input" placeholder={labelsFor(edit.service).toHint} value={edit.destination} onChange={(v) => setEdit({ ...edit, destination: v })} groups={groupsFor(edit.service, "destination")} />
-                          <div className="grid grid-cols-2 gap-2">
-                            <input type="date" className="input" value={edit.date} onChange={(e) => setEdit({ ...edit, date: e.target.value })} />
-                            <input type="time" className="input" value={edit.time} onChange={(e) => setEdit({ ...edit, time: e.target.value })} />
-                          </div>
-                          {msg && <p className="text-sm text-red-600">{msg}</p>}
-                          <div className="flex gap-2">
-                            <button className="btn btn-primary btn-sm" onClick={amend}>Save changes</button>
-                            <button className={sm} onClick={() => { setEdit(null); setMsg(""); }}>Close</button>
-                          </div>
-                        </div>
+                      {editId === b.id ? (
+                        <AmendForm booking={b} onClose={() => setEditId("")} />
                       ) : (
                         b.status === "confirmed" && (
                           <div className="space-y-3">
                             {open ? (
                               <div className="flex flex-wrap items-center gap-2">
-                                <button className={sm} onClick={() => setEdit(b)}>Amend</button>
+                                <button className={sm} onClick={() => { setEditId(b.id); setConfirmId(""); }}>Amend</button>
                                 {confirmId === b.id ? (
                                   <>
                                     <button className="btn btn-sm bg-red-600 text-white" onClick={() => cancel(b)}>Yes, cancel booking</button>
@@ -248,11 +212,12 @@ export default function MyBookings() {
                             ) : (
                               <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">Changes are closed (less than 24 hours to go).</p>
                             )}
-                            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-slate-300 px-3 py-2 text-xs text-slate-500">
+                            {process.env.NODE_ENV !== "production" && <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-slate-300 px-3 py-2 text-xs text-slate-500">
                               <span className="font-bold">Demo controls</span>
                               {b.notify === "text" && <button className="font-semibold underline" onClick={() => approaching(b)}>Send approaching-vehicle text</button>}
                               <button className="font-semibold underline" onClick={() => save({ ...b, status: "completed" })}>Complete this journey now</button>
-                            </div>
+                              <span>(only in development builds)</span>
+                            </div>}
                           </div>
                         )
                       )}

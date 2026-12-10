@@ -2,7 +2,7 @@
 import { useState } from "react";
 import Shell from "@/components/Shell";
 import SignInPrompt from "@/components/SignInPrompt";
-import { currentUser, updateUser } from "@/controllers/auth.controller";
+import { PASSWORD_MIN, changePassword, currentUser, updateUser } from "@/controllers/auth.controller";
 import type { User } from "@/models/user.model";
 import { cardValid, digits, toast } from "@/lib/ui";
 import { useStoreVersion } from "@/lib/useStore";
@@ -11,7 +11,7 @@ export default function Account() {
   const v = useStoreVersion();
   const user = v ? currentUser() : undefined;
   return (
-    <Shell wide title="My account" subtitle="Update your details and payment card.">
+    <Shell wide title="My account" subtitle="Update your details, password and payment card.">
       {user === undefined ? null : !user || user.role !== "customer" ? (
         <SignInPrompt text="Sign in with a customer account to manage your details." />
       ) : (
@@ -25,6 +25,21 @@ function AccountForms({ user }: { user: User }) {
   const [f, setF] = useState({ name: user.name, phone: user.phone, address: user.address });
   const [card, setCard] = useState("");
   const [err, setErr] = useState("");
+  const [pw, setPw] = useState({ current: "", next: "", again: "" });
+  const [pwErr, setPwErr] = useState("");
+
+  const savePassword = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (pw.next !== pw.again) return setPwErr("The new passwords do not match.");
+    try {
+      changePassword(user.email, pw.current, pw.next);
+      setPw({ current: "", next: "", again: "" });
+      setPwErr("");
+      toast("Password changed.");
+    } catch (er) {
+      setPwErr((er as Error).message);
+    }
+  };
 
   const saveDetails = (e: React.FormEvent) => {
     e.preventDefault();
@@ -77,6 +92,16 @@ function AccountForms({ user }: { user: User }) {
               <p className="text-xs text-slate-500">Only the last 4 digits are stored.</p>
               {err && <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{err}</p>}
               <button className="btn btn-primary">Save card</button>
+            </form>
+
+            <form onSubmit={savePassword} className="space-y-3 rounded-3xl border border-slate-200 p-6">
+              <h2 className="text-xl font-extrabold">Change password</h2>
+              <p className="text-sm text-slate-500">Use at least {PASSWORD_MIN} characters. If the Call Centre created your account, change the temporary password here.</p>
+              <input required type="password" autoComplete="current-password" className="input" placeholder="Current password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} />
+              <input required type="password" autoComplete="new-password" className="input" placeholder="New password" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} />
+              <input required type="password" autoComplete="new-password" className="input" placeholder="Repeat new password" value={pw.again} onChange={(e) => setPw({ ...pw, again: e.target.value })} />
+              {pwErr && <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{pwErr}</p>}
+              <button className="btn btn-primary">Change password</button>
             </form>
           </div>
         </div>

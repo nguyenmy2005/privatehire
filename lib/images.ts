@@ -17,4 +17,6 @@ export const IMG = {
   cars: [pic("sedan,car", 31, "1494976388531-d1058494cdd8"), pic("minivan,car", 32, "1503376780353-7e6692767b70"), pic("suv,car", 33, "1533473359331-0135ef1b58bf"), pic("minibus,van", 34, "1549317661-bd32c8ce0db2")],
 };
 
-
+// Ảnh thật của xe demo (public/cars/<id>.jpg, nguồn ở public/cars/CREDITS.md). Xe không có ảnh sẽ dùng hình vẽ CarArt.
+const PHOTO_IDS = ["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24"];
+export const carPhoto = (id?: string) => (id && PHOTO_IDS.includes(id) ? `/cars/${id}.jpg` : "");
